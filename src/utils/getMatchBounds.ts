@@ -2,7 +2,6 @@ import invariant from 'invariant';
 import stripDiacritics from './stripDiacritics';
 
 const CASE_INSENSITIVE = 'i';
-const COMBINING_MARKS = /[\u0300-\u036F]/;
 
 interface MatchBounds {
   end: number;
@@ -35,30 +34,35 @@ export default function getMatchBounds(
     return null;
   }
 
-  let start = matches.index;
-  let matchLength = matches[0].length;
+  const matchStart = matches.index;
+  const matchEnd = matchStart + matches[0].length;
 
-  // Account for combining marks, which changes the indices.
-  if (COMBINING_MARKS.test(subject)) {
-    // Starting at the beginning of the subject string, check for the number of
-    // combining marks and increment the start index whenever one is found.
-    for (let ii = 0; ii <= start; ii++) {
-      if (COMBINING_MARKS.test(subject[ii])) {
-        start += 1;
-      }
+  let start = 0;
+  let end = 0;
+
+  // Stripping diacritics can change the length of the string (eg: combining
+  // marks are removed, ligatures and Hangul syllables are expanded), so walk
+  // the subject one character at a time to map the indices of the match back
+  // to the original string.
+  for (let ii = 0, strippedIndex = 0; ii < subject.length; ) {
+    const char = String.fromCodePoint(subject.codePointAt(ii) as number);
+    const strippedLength = stripDiacritics(char).length;
+
+    if (strippedLength && strippedIndex <= matchStart) {
+      start = ii;
     }
 
-    // Similarly, increment the length of the match string if it contains a
-    // combining mark.
-    for (let ii = start; ii <= start + matchLength; ii++) {
-      if (COMBINING_MARKS.test(subject[ii])) {
-        matchLength += 1;
-      }
+    // Include any combining marks that directly follow the match.
+    if (strippedIndex < matchEnd || (!strippedLength && end === ii)) {
+      end = ii + char.length;
     }
+
+    strippedIndex += strippedLength;
+    ii += char.length;
   }
 
   return {
-    end: start + matchLength,
+    end,
     start,
   };
 }
